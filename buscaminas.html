@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Buscaminas Clásico</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #c0c0c0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+  }
+
+  h1 {
+    color: #800000;
+  }
+
+  #info {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 10px;
+  }
+
+  #game {
+    display: grid;
+    grid-template-columns: repeat(10, 30px);
+    grid-template-rows: repeat(10, 30px);
+    gap: 1px;
+    background: #808080;
+    padding: 5px;
+  }
+
+  .cell {
+    width: 30px;
+    height: 30px;
+    background: #c0c0c0;
+    border: 2px solid #808080;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 16px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.1s;
+  }
+
+  .cell.revealed {
+    background: #e0e0e0;
+    border: 1px solid #808080;
+    cursor: default;
+  }
+
+  .cell.bomb {
+    background: red;
+    color: white;
+  }
+
+  .cell.flag {
+    color: red;
+  }
+
+  #controls {
+    margin-bottom: 10px;
+  }
+
+  button {
+    padding: 5px 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+</style>
+</head>
+<body>
+
+<h1>Buscaminas</h1>
+<div id="info">
+  <div>Banderas: <span id="flags">10</span></div>
+  <div>Tiempo: <span id="timer">0</span>s</div>
+  <button onclick="restartGame()">Reiniciar</button>
+</div>
+<div id="game"></div>
+
+<!-- Sonidos -->
+<audio id="clickSound" src="https://www.soundjay.com/button/sounds/button-16.mp3"></audio>
+<audio id="flagSound" src="https://www.soundjay.com/button/sounds/button-09.mp3"></audio>
+<audio id="bombSound" src="https://www.soundjay.com/explosion/sounds/explosion-01.mp3"></audio>
+<audio id="winSound" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+
+<script>
+const rows = 10;
+const cols = 10;
+const bombsCount = 10;
+
+let gameBoard = [];
+let flagsLeft = bombsCount;
+let gameOver = false;
+let timer = 0;
+let timerInterval;
+
+const gameElement = document.getElementById('game');
+const flagsElement = document.getElementById('flags');
+const timerElement = document.getElementById('timer');
+
+const clickSound = document.getElementById('clickSound');
+const flagSound = document.getElementById('flagSound');
+const bombSound = document.getElementById('bombSound');
+const winSound = document.getElementById('winSound');
+
+function initBoard() {
+  clearInterval(timerInterval);
+  timer = 0;
+  timerElement.textContent = timer;
+
+  gameBoard = [];
+  flagsLeft = bombsCount;
+  gameOver = false;
+  flagsElement.textContent = flagsLeft;
+  gameElement.innerHTML = '';
+  
+  // Crear matriz vacía
+  for (let r = 0; r < rows; r++) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      const cell = {
+        row: r,
+        col: c,
+        bomb: false,
+        revealed: false,
+        flagged: false,
+        element: null,
+        adjacent: 0
+      };
+      row.push(cell);
+    }
+    gameBoard.push(row);
+  }
+
+  // Colocar bombas
+  let placed = 0;
+  while (placed < bombsCount) {
+    const r = Math.floor(Math.random() * rows);
+    const c = Math.floor(Math.random() * cols);
+    if (!gameBoard[r][c].bomb) {
+      gameBoard[r][c].bomb = true;
+      placed++;
+    }
+  }
+
+  // Calcular números adyacentes
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!gameBoard[r][c].bomb) {
+        let count = 0;
+        for (let i = -1; i <= 1; i++) {
+          for (let j = -1; j <= 1; j++) {
+            const nr = r + i;
+            const nc = c + j;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+              if (gameBoard[nr][nc].bomb) count++;
+            }
+          }
+        }
+        gameBoard[r][c].adjacent = count;
+      }
+    }
+  }
+
+  // Crear elementos HTML
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const div = document.createElement('div');
+      div.classList.add('cell');
+      div.addEventListener('click', () => revealCell(r, c));
+      div.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        toggleFlag(r, c);
+      });
+      gameBoard[r][c].element = div;
+      gameElement.appendChild(div);
+    }
+  }
+
+  timerInterval = setInterval(() => {
+    if (!gameOver) {
+      timer++;
+      timerElement.textContent = timer;
+    }
+  }, 1000);
+}
+
+function revealCell(r, c) {
+  const cell = gameBoard[r][c];
+  if (gameOver || cell.revealed || cell.flagged) return;
+
+  cell.revealed = true;
+  cell.element.classList.add('revealed');
+  clickSound.play();
+
+  if (cell.bomb) {
+    cell.element.classList.add('bomb');
+    cell.element.textContent = '💣';
+    bombSound.play();
+    endGame(false);
+    return;
+  }
+
+  if (cell.adjacent > 0) {
+    cell.element.textContent = cell.adjacent;
+    cell.element.style.color = getNumberColor(cell.adjacent);
+  } else {
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const nr = r + i;
+        const nc = c + j;
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+          if (!gameBoard[nr][nc].revealed) {
+            revealCell(nr, nc);
+          }
+        }
+      }
+    }
+  }
+
+  checkWin();
+}
+
+function toggleFlag(r, c) {
+  const cell = gameBoard[r][c];
+  if (gameOver || cell.revealed) return;
+
+  if (cell.flagged) {
+    cell.flagged = false;
+    cell.element.classList.remove('flag');
+    cell.element.textContent = '';
+    flagsLeft++;
+  } else if (flagsLeft > 0) {
+    cell.flagged = true;
+    cell.element.classList.add('flag');
+    cell.element.textContent = '🚩';
+    flagSound.play();
+    flagsLeft--;
+  }
+
+  flagsElement.textContent = flagsLeft;
+}
+
+function endGame(win) {
+  gameOver = true;
+  clearInterval(timerInterval);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = gameBoard[r][c];
+      if (cell.bomb) {
+        cell.element.classList.add('bomb');
+        cell.element.textContent = '💣';
+      }
+    }
+  }
+
+  setTimeout(() => {
+    if (win) {
+      winSound.play();
+      alert('¡Ganaste! 🎉');
+    } else {
+      alert('¡Perdiste! 💥');
+    }
+  }, 100);
+}
+
+function checkWin() {
+  let revealedCount = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (gameBoard[r][c].revealed) revealedCount++;
+    }
+  }
+  if (revealedCount === rows * cols - bombsCount) {
+    endGame(true);
+  }
+}
+
+function restartGame() {
+  initBoard();
+}
+
+function getNumberColor(num) {
+  const colors = ["blue", "green", "red", "darkblue", "brown", "cyan", "black", "gray"];
+  return colors[num - 1] || "black";
+}
+
+initBoard();
+</script>
+
+</body>
+</html>
